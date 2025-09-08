@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Link Shortener</title>
+  <style>
+    :root{
+  --bg:#f4f7fb;
+  --card:#ffffff;
+  --accent:#4f46e5;
+  --muted:#6b7280;
+  --danger:#ef4444;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:Inter,system-ui,Segoe UI,Roboto,Arial;
+  background:linear-gradient(180deg,var(--bg),#ffffff);
+  padding:28px;
+  display:flex;
+  align-items:flex-start;
+  justify-content:center;
+  min-height:100vh;
+}
+.card{
+  width:100%;
+  max-width:760px;
+  background:var(--card);
+  padding:22px;
+  border-radius:12px;
+  box-shadow:0 10px 40px rgba(15,23,42,0.06);
+}
+h1{margin:0 0 6px;font-size:20px}
+h2{margin-top:20px;font-size:16px;color:var(--muted)}
+label{display:block;margin-top:12px;font-size:13px;color:var(--muted)}
+input[type="url"], input[type="text"]{
+  width:100%;
+  padding:10px 12px;
+  margin-top:6px;
+  border-radius:8px;
+  border:1px solid #e6e9ef;
+  font-size:14px;
+}
+.row{display:flex;gap:8px;margin-top:12px}
+button{
+  padding:10px 14px;
+  border-radius:8px;
+  border:0;
+  background:var(--accent);
+  color:white;
+  cursor:pointer;
+  font-weight:600;
+}
+button.danger{background:var(--danger)}
+.message{margin-top:10px;color:#064e3b}
+#history{margin-top:12px}
+.entry{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:10px 12px;
+  background:#fafafa;
+  border-radius:8px;
+  border:1px solid #f0f1f4;
+  margin-bottom:8px;
+  font-size:14px;
+}
+.entry .left{flex:1; overflow:hidden}
+.small{display:block;color:var(--muted);font-size:13px}
+.actions button{margin-left:8px;padding:6px 8px;border-radius:8px;font-size:13px}
+.actions .copy { background:#111827;color:white;border:0}
+.actions .del { background:transparent;color:var(--danger); border:1px solid #fee2e2}
+footer{margin-top:18px;color:var(--muted);font-size:12px}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Link Shortener</h1>
+    <p>Paste a long URL and get a short one (stored in your browser).</p>
+
+    <label for="longUrl">Long URL</label>
+    <input id="longUrl" type="url" placeholder="https://example.com/very/long/link" />
+
+    <label for="customCode">Custom code (optional)</label>
+    <input id="customCode" type="text" placeholder="mycode (letters/numbers/_-)" maxlength="32"/>
+
+    <div class="row">
+      <button id="shortenBtn">Shorten</button>
+      <button id="clearAllBtn" class="danger">Clear All</button>
+    </div>
+
+    <div id="message" class="message" aria-live="polite"></div>
+
+    <h2>Your Links</h2>
+    <div id="history"></div>
+
+    <footer>
+      <small>Demo: client-side only. Short links work in this browser on this machine.</small>
+    </footer>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+<script>
+  // Helper: random short code
+function makeCode(len = 6) {
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let s = '';
+  for (let i = 0; i < len; i++) s += chars.charAt(Math.floor(Math.random() * chars.length));
+  return s;
+}
+
+// Load store from localStorage
+function loadStore() {
+  try {
+    return JSON.parse(localStorage.getItem('short_links') || '{}');
+  } catch (e) {
+    return {};
+  }
+}
+function saveStore(store) {
+  localStorage.setItem('short_links', JSON.stringify(store));
+}
+
+const longInput = document.getElementById('longUrl');
+const customInput = document.getElementById('customCode');
+const shortenBtn = document.getElementById('shortenBtn');
+const historyDiv = document.getElementById('history');
+const messageDiv = document.getElementById('message');
+const clearAllBtn = document.getElementById('clearAllBtn');
+
+// base origin for short links: use current origin + redirect.html
+const base = (() => {
+  const url = new URL(window.location.href);
+  // By default point short urls to redirect.html in same folder
+  return ${url.origin}${url.pathname.replace(/\/[^/]*$/, '/')}; // folder path
+})();
+
+function buildShortUrl(code) {
+  // Example: file:///.../redirect.html?id=code or http://localhost/.../redirect.html?id=code
+  return ${base}redirect.html?id=${encodeURIComponent(code)};
+}
+
+function showMessage(text, fail = false) {
+  messageDiv.textContent = text;
+  messageDiv.style.color = fail ? '#7f1d1d' : '#064e3b';
+  setTimeout(() => { messageDiv.textContent = ''; }, 4000);
+}
+
+function renderHistory() {
+  const store = loadStore();
+  historyDiv.innerHTML = '';
+  const keys = Object.keys(store).sort((a,b)=>a.localeCompare(b));
+  if (keys.length === 0) {
+    historyDiv.innerHTML = '<p class="small">No links yet — shorten something!</p>';
+    return;
+  }
+  keys.forEach(code => {
+    const long = store[code];
+    const entry = document.createElement('div');
+    entry.className = 'entry';
+
+    const left = document.createElement('div');
+    left.className = 'left';
+    left.innerHTML = <strong>${code}</strong> <span class="small">${long}</span>;
+
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+
+    const shortUrl = buildShortUrl(code);
+    const copyBtn = document.createElement('button');
+    copyBtn.textContent = 'Copy';
+    copyBtn.className = 'copy';
+    copyBtn.onclick = () => {
+      navigator.clipboard?.writeText(shortUrl).then(() => {
+        showMessage('Short URL copied to clipboard');
+      }, () => {
+        showMessage('Copy failed — try manually', true);
+      });
+    };
+
+    const openBtn = document.createElement('button');
+    openBtn.textContent = 'Open';
+    openBtn.onclick = () => {
+      window.open(shortUrl, '_blank');
+    };
+
+    const delBtn = document.createElement('button');
+    delBtn.textContent = 'Delete';
+    delBtn.className = 'del';
+    delBtn.onclick = () => {
+      if (!confirm(Delete short link ${code}?)) return;
+      const s = loadStore();
+      delete s[code];
+      saveStore(s);
+      renderHistory();
+      showMessage('Deleted');
+    };
+
+    actions.appendChild(copyBtn);
+    actions.appendChild(openBtn);
+    actions.appendChild(delBtn);
+
+    entry.appendChild(left);
+    entry.appendChild(actions);
+    historyDiv.appendChild(entry);
+  });
+}
+
+function validUrl(u) {
+  try {
+    const parsed = new URL(u);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+shortenBtn.addEventListener('click', () => {
+  const long = longInput.value.trim();
+  let code = customInput.value.trim();
+
+  if (!long || !validUrl(long)) {
+    showMessage('Please enter a valid URL (must start with https:// or http://)', true);
+    return;
+  }
+
+  const store = loadStore();
+
+  // if custom code, validate characters
+  if (code) {
+    if (!/^[\w\-]+$/.test(code)) {
+      showMessage('Custom code may contain only letters, numbers, underscore and dash.', true);
+      return;
+    }
+    if (store[code]) {
+      showMessage('That custom code is already taken. Pick another.', true);
+      return;
+    }
+  } else {
+    // generate unique code (small loop)
+    let attempts = 0;
+    do {
+      code = makeCode(6);
+      attempts++;
+      if (attempts > 30) {
+        showMessage('Could not generate unique code. Try a custom one.', true);
+        return;
+      }
+    } while (store[code]);
+  }
+
+  store[code] = long;
+  saveStore(store);
+
+  const shortUrl = buildShortUrl(code);
+  showMessage(Short URL created: ${shortUrl});
+  renderHistory();
+
+  // reset inputs
+  longInput.value = '';
+  customInput.value = '';
+});
+
+clearAllBtn.addEventListener('click', () => {
+  if (!confirm('Clear all saved short links?')) return;
+  localStorage.removeItem('short_links');
+  renderHistory();
+  showMessage('All cleared');
+});
+
+// initial render
+renderHistory();
+</script>
+</html>
